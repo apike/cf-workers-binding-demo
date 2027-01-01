@@ -37,7 +37,16 @@ We did not test Hyperdrive.
 
 The default permissions are the account-level permissions that Cloudflare [documented](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#api-token) on 2026-12-31. Cloudflare may change them. If they change, edit the permission list in `setup()` in the script.
 
-The real default token is a user token. It also has Workers Routes edit and two user-level read permissions. The script omits those permissions because they do not change these tests. The dashboard may give the real token more permissions than the documentation lists.
+The real default token is a user token, and it has more permissions than the documentation lists. On 2027-01-01 we created one in the dashboard with "Create new token". The dashboard showed these permissions:
+
+| Scope | Permissions |
+| --- | --- |
+| The account | Edit on Workers Scripts, Workers R2 Storage, Workers KV Storage, D1, Queues, Vectorize, Hyperdrive, Secrets Store, Containers, Cloudchamber, Workers AI, AI Gateway, AI Search, Browser Run, Artifacts and Basin Pipelines |
+| The account | Connectivity Directory read and bind, AI Gateway read and run, Artifacts read, Account Settings read |
+| "All zones across all accounts" | Edit on Workers Routes, SSL and Certificates, and Email Routing Rules |
+| User | Memberships read, User Details read |
+
+The script's default token uses the documented permissions only. Thus the real default token can do more than the Results table shows. It has Secrets Store edit and Connectivity Directory bind, which are the permissions that Secrets Store and Workers VPC examine when a Worker binds to them. We did not test the real token against Secrets Store.
 
 We could not find documentation for the API request that creates a one-Worker token. In our runs this form worked: the permission group `Individual Workers Editor`, with the resource `com.cloudflare.edge.worker.script.<the Worker's tag>` nested under the account. The script tries that form first, then other forms. It keeps a token only if Cloudflare accepts the token on its own Worker and refuses it on a different Worker.
 
