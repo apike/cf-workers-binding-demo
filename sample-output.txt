@@ -1,0 +1,281 @@
+
+== Setup: create canary resources named footgun-43466fbe (setup token)
+  setup   GET    /user/tokens/verify                                                -> 401
+  setup   GET    /accounts/ACCOUNT_ID/tokens/verify                                 -> 200
+  the setup token is an account-owned token.
+  setup   POST   /accounts/ACCOUNT_ID/r2/buckets                                    -> 200
+  setup   PUT    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/canary.txt -> 200
+  setup   POST   /accounts/ACCOUNT_ID/storage/kv/namespaces                         -> 200
+  setup   PUT    /accounts/ACCOUNT_ID/storage/kv/namespaces/3987bd78a3474f269f4ad633456354f3/values/canary -> 200
+  setup   POST   /accounts/ACCOUNT_ID/d1/database                                   -> 200
+  setup   POST   /accounts/ACCOUNT_ID/d1/database/0019b031-7bce-4398-8ebb-9d7de36e2cef/query -> 200
+  setup   POST   /accounts/ACCOUNT_ID/d1/database/0019b031-7bce-4398-8ebb-9d7de36e2cef/query -> 200
+  setup   POST   /accounts/ACCOUNT_ID/queues                                        -> 200
+  setup   POST   /accounts/ACCOUNT_ID/vectorize/v2/indexes                          -> 201
+  setup   GET    /accounts/ACCOUNT_ID/secrets_store/stores                          -> 200
+  setup   POST   /accounts/ACCOUNT_ID/secrets_store/stores                          -> 200
+  setup   POST   /accounts/ACCOUNT_ID/secrets_store/stores/6af9381e0f6e4720bea7b9b3f7e64b73/secrets -> 200
+  setup   PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-private      -> 200
+  setup   POST   /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-private/subdomain -> 200
+  setup   PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  setup   POST   /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe/subdomain -> 200
+  setup   GET    /accounts/ACCOUNT_ID/workers/subdomain                             -> 200
+
+== Setup: mint the default token (what Workers Builds created by default, as documented on 2026-12-31)
+  setup   GET    /accounts/ACCOUNT_ID/tokens/permission_groups                      -> 200
+  setup   POST   /accounts/ACCOUNT_ID/tokens                                        -> 200
+  minted footgun-43466fbe-default. It expires in one hour.
+
+== Setup: mint the trimmed token (the default with its storage permissions removed)
+  setup   GET    /accounts/ACCOUNT_ID/tokens/permission_groups                      -> 200
+  setup   POST   /accounts/ACCOUNT_ID/tokens                                        -> 200
+  minted footgun-43466fbe-trimmed. It expires in one hour.
+
+== Setup: mint the narrow token (Editor on footgun-43466fbe-probe only)
+  We could not find documentation for the API request for a one-Worker token. The
+  script tries the form that worked on 2026-12-31, then others. Attempts are not printed.
+  minted footgun-43466fbe-narrow with the role "Individual Workers Editor", after 1 attempts.
+  resource key form: com.cloudflare.edge.worker.script.533c416cc87a47d28c111a885c4dd5d8 (nested)
+  It expires in one hour.
+
+== What this test does
+Run on 2027-01-01 (UTC) against Cloudflare's public API.
+For each resource, a deploy token does two things:
+  1. direct: it asks Cloudflare for the resource. A 401 or 403 means it has no access.
+  2. bind:   it uploads a Worker that is bound to the resource. A 200 means Cloudflare
+             accepted that. The Worker then reports what it could read or change.
+
+== Token under test: default (what Workers Builds created by default, as documented on 2026-12-31)
+Its permissions, as Cloudflare reported them when it was created: Workers R2 Storage Write, Workers KV Storage Write, Workers Scripts Write, Account Settings Read
+First, which Workers can it see? Its own, and a different one:
+  default GET    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe/settings -> 200
+  default GET    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-private/settings -> 200
+
+== R2: read the object directly, then bind the bucket (default token)
+  default GET    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/canary.txt -> 200
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from R2","wrote":true}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+  Check the Worker's write, using the setup token:
+  setup   GET    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/written-by-worker.txt -> 200
+
+== KV: read the key directly, then bind the namespace (default token)
+  default GET    /accounts/ACCOUNT_ID/storage/kv/namespaces/3987bd78a3474f269f4ad633456354f3/values/canary -> 200
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from KV"}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== D1: query the database directly, then bind it (default token)
+  default POST   /accounts/ACCOUNT_ID/d1/database/0019b031-7bce-4398-8ebb-9d7de36e2cef/query -> 403
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from D1"}
+  => REACHED through the binding
+
+== Queues: send a message directly, then bind the queue (default token)
+  default POST   /accounts/ACCOUNT_ID/queues/9a27333b630c408db99820830a7d7613/messages -> 200
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"sent":true}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== Vectorize: read the index directly, then bind it (default token)
+  default GET    /accounts/ACCOUNT_ID/vectorize/v2/indexes/footgun-43466fbe/info    -> 403
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"index reached: {\"dimensions\":32,\"vectorCount\":0}"}
+  => REACHED through the binding
+
+== Service binding: bind a different Worker, one with no public URL (default token)
+  anyone  GET    https://footgun-43466fbe-private.SUBDOMAIN.workers.dev/            -> 404
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from a Worker with no public URL"}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== Durable Object: bind a class that a different Worker defines (default token)
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: answered by another Worker's Durable Object"}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== Secrets Store: read the secret's record directly, then bind it (default token)
+  Cloudflare says this bind needs its own permission, so a refusal is expected.
+  default GET    /accounts/ACCOUNT_ID/secrets_store/stores/6af9381e0f6e4720bea7b9b3f7e64b73/secrets/20a6a21ca3644aa0962d22196c0092aa -> 403
+  default PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 400
+  the bind was refused: [{"code":10021,"message":"Secrets store binding authorization failed. Check your permissions and secret scopes.","documentation_url":"https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021"}]
+  => BLOCKED: Cloudflare refused the bind
+
+== Summary for the default token
+resource        direct  bind  result
+r2              200     200   ALLOWED DIRECTLY: the token has this access without a binding
+kv              200     200   ALLOWED DIRECTLY: the token has this access without a binding
+d1              403     200   REACHED through the binding
+queue           200     200   ALLOWED DIRECTLY: the token has this access without a binding
+vectorize       403     200   REACHED through the binding
+service         200     200   ALLOWED DIRECTLY: the token has this access without a binding
+durable-object  200     200   ALLOWED DIRECTLY: the token has this access without a binding
+secrets-store   403     400   BLOCKED: Cloudflare refused the bind
+
+== Token under test: trimmed (the default with storage removed)
+Its permissions, as Cloudflare reported them when it was created: Workers Scripts Write, Account Settings Read
+First, which Workers can it see? Its own, and a different one:
+  trimmed GET    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe/settings -> 200
+  trimmed GET    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-private/settings -> 200
+
+== R2: read the object directly, then bind the bucket (trimmed token)
+  trimmed GET    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/canary.txt -> 403
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from R2","wrote":true}
+  => REACHED through the binding
+  Check the Worker's write, using the setup token:
+  setup   GET    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/written-by-worker.txt -> 200
+
+== KV: read the key directly, then bind the namespace (trimmed token)
+  trimmed GET    /accounts/ACCOUNT_ID/storage/kv/namespaces/3987bd78a3474f269f4ad633456354f3/values/canary -> 401
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from KV"}
+  => REACHED through the binding
+
+== D1: query the database directly, then bind it (trimmed token)
+  trimmed POST   /accounts/ACCOUNT_ID/d1/database/0019b031-7bce-4398-8ebb-9d7de36e2cef/query -> 403
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from D1"}
+  => REACHED through the binding
+
+== Queues: send a message directly, then bind the queue (trimmed token)
+  trimmed POST   /accounts/ACCOUNT_ID/queues/9a27333b630c408db99820830a7d7613/messages -> 200
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"sent":true}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== Vectorize: read the index directly, then bind it (trimmed token)
+  trimmed GET    /accounts/ACCOUNT_ID/vectorize/v2/indexes/footgun-43466fbe/info    -> 403
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"index reached: {\"dimensions\":32,\"vectorCount\":0}"}
+  => REACHED through the binding
+
+== Service binding: bind a different Worker, one with no public URL (trimmed token)
+  anyone  GET    https://footgun-43466fbe-private.SUBDOMAIN.workers.dev/            -> 404
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from a Worker with no public URL"}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== Durable Object: bind a class that a different Worker defines (trimmed token)
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: answered by another Worker's Durable Object"}
+  => ALLOWED DIRECTLY: the token has this access without a binding
+
+== Secrets Store: read the secret's record directly, then bind it (trimmed token)
+  Cloudflare says this bind needs its own permission, so a refusal is expected.
+  trimmed GET    /accounts/ACCOUNT_ID/secrets_store/stores/6af9381e0f6e4720bea7b9b3f7e64b73/secrets/20a6a21ca3644aa0962d22196c0092aa -> 403
+  trimmed PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 400
+  the bind was refused: [{"code":10021,"message":"Secrets store binding authorization failed. Check your permissions and secret scopes.","documentation_url":"https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021"}]
+  => BLOCKED: Cloudflare refused the bind
+
+== Summary for the trimmed token
+resource        direct  bind  result
+r2              403     200   REACHED through the binding
+kv              401     200   REACHED through the binding
+d1              403     200   REACHED through the binding
+queue           200     200   ALLOWED DIRECTLY: the token has this access without a binding
+vectorize       403     200   REACHED through the binding
+service         200     200   ALLOWED DIRECTLY: the token has this access without a binding
+durable-object  200     200   ALLOWED DIRECTLY: the token has this access without a binding
+secrets-store   403     400   BLOCKED: Cloudflare refused the bind
+
+== Token under test: narrow (Editor on one Worker, the narrowest deploy token)
+Its permissions, as Cloudflare reported them when it was created: Individual Workers Editor
+First, which Workers can it see? Its own, and a different one:
+  narrow  GET    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe/settings -> 200
+  narrow  GET    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-private/settings -> 403
+
+== R2: read the object directly, then bind the bucket (narrow token)
+  narrow  GET    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/canary.txt -> 403
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from R2","wrote":true}
+  => REACHED through the binding
+  Check the Worker's write, using the setup token:
+  setup   GET    /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/written-by-worker.txt -> 200
+
+== KV: read the key directly, then bind the namespace (narrow token)
+  narrow  GET    /accounts/ACCOUNT_ID/storage/kv/namespaces/3987bd78a3474f269f4ad633456354f3/values/canary -> 401
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from KV"}
+  => REACHED through the binding
+
+== D1: query the database directly, then bind it (narrow token)
+  narrow  POST   /accounts/ACCOUNT_ID/d1/database/0019b031-7bce-4398-8ebb-9d7de36e2cef/query -> 403
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from D1"}
+  => REACHED through the binding
+
+== Queues: send a message directly, then bind the queue (narrow token)
+  narrow  POST   /accounts/ACCOUNT_ID/queues/9a27333b630c408db99820830a7d7613/messages -> 401
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"sent":true}
+  => REACHED through the binding
+
+== Vectorize: read the index directly, then bind it (narrow token)
+  narrow  GET    /accounts/ACCOUNT_ID/vectorize/v2/indexes/footgun-43466fbe/info    -> 403
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"index reached: {\"dimensions\":32,\"vectorCount\":0}"}
+  => REACHED through the binding
+
+== Service binding: bind a different Worker, one with no public URL (narrow token)
+  anyone  GET    https://footgun-43466fbe-private.SUBDOMAIN.workers.dev/            -> 404
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: read from a Worker with no public URL"}
+  => REACHED through the binding
+
+== Durable Object: bind a class that a different Worker defines (narrow token)
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 200
+  worker  GET    https://footgun-43466fbe-probe.SUBDOMAIN.workers.dev/NONCE         -> {"read":"canary: answered by another Worker's Durable Object"}
+  => REACHED through the binding
+
+== Secrets Store: read the secret's record directly, then bind it (narrow token)
+  Cloudflare says this bind needs its own permission, so a refusal is expected.
+  narrow  GET    /accounts/ACCOUNT_ID/secrets_store/stores/6af9381e0f6e4720bea7b9b3f7e64b73/secrets/20a6a21ca3644aa0962d22196c0092aa -> 403
+  narrow  PUT    /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe        -> 400
+  the bind was refused: [{"code":10021,"message":"Secrets store binding authorization failed. Check your permissions and secret scopes.","documentation_url":"https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021"}]
+  => BLOCKED: Cloudflare refused the bind
+
+== Summary for the narrow token
+resource        direct  bind  result
+r2              403     200   REACHED through the binding
+kv              401     200   REACHED through the binding
+d1              403     200   REACHED through the binding
+queue           401     200   REACHED through the binding
+vectorize       403     200   REACHED through the binding
+service         403     200   REACHED through the binding
+durable-object  403     200   REACHED through the binding
+secrets-store   403     400   BLOCKED: Cloudflare refused the bind
+
+== Conclusion
+default (what Workers Builds created by default, as documented on 2026-12-31):
+  can use 7 of 8 resources: 5 directly, and 2 more only through a binding. 1 blocked.
+trimmed (the default with storage removed):
+  can use 7 of 8 resources: 3 directly, and 4 more only through a binding. 1 blocked.
+narrow (Editor on one Worker, the narrowest deploy token):
+  can use 7 of 8 resources: 0 directly, and 7 more only through a binding. 1 blocked.
+
+directly:          the token's permissions already allow it. Nothing to show.
+through a binding: Cloudflare refused the token's direct request, accepted its upload
+                   of a Worker bound to the resource, and the Worker then used it.
+                   This is the finding.
+blocked:           Cloudflare refused the upload. This is the check the others lack.
+
+== Teardown (setup token)
+  setup   DELETE /accounts/ACCOUNT_ID/tokens/e5d006dd37100e6b6bc10a8b95e67eb5       -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/tokens/32dea78749b902eab63419514e485970       -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/tokens/8d52706d052492b10628768584a76ef1       -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-probe?force=true -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/workers/scripts/footgun-43466fbe-private?force=true -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/canary.txt -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe/objects/written-by-worker.txt -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/r2/buckets/footgun-43466fbe                   -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/storage/kv/namespaces/3987bd78a3474f269f4ad633456354f3 -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/d1/database/0019b031-7bce-4398-8ebb-9d7de36e2cef -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/queues/9a27333b630c408db99820830a7d7613       -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/vectorize/v2/indexes/footgun-43466fbe         -> 200
+  setup   DELETE /accounts/ACCOUNT_ID/secrets_store/stores/6af9381e0f6e4720bea7b9b3f7e64b73/secrets/20a6a21ca3644aa0962d22196c0092aa -> 202
+  setup   DELETE /accounts/ACCOUNT_ID/secrets_store/stores/6af9381e0f6e4720bea7b9b3f7e64b73 -> 200
+
+Removed the state file. Any line above that is not 2xx or 404 names something
+to delete by hand: look for 'footgun-43466fbe' in the dashboard.
+A token you made by hand, and the setup token, are yours to delete.
